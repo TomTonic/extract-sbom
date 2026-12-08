@@ -9,4 +9,5 @@
 // - extract_flow.go: recursive traversal and status assignment flow
 // - extract_external.go: sandboxed 7zz/unshield extraction and tool lookup
 // - msi.go: direct MSI metadata parsing from OLE streams
+// - installshield_volumes.go: grouping the files of an InstallShield cabinet set
 package extract

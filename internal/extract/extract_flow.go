@@ -205,7 +205,19 @@ func recurseIntoDir(ctx context.Context, parent *ExtractionNode, dir string, par
 		return fmt.Errorf("extract: read dir %s: %w", dir, err)
 	}
 
+	volumes := findInstallShieldVolumes(ctx, dir, entries)
+	coveredByFirstVolume := map[string]bool{}
+	for _, others := range volumes {
+		for _, name := range others {
+			coveredByFirstVolume[name] = true
+		}
+	}
+
 	for _, entry := range entries {
+		// Files matching the extension filter go on, so they are listed as filtered.
+		if coveredByFirstVolume[entry.Name()] && !isSkippedExtension(entry.Name(), cfg.SkipExtensions) {
+			continue
+		}
 		if entry.IsDir() {
 			subDir := filepath.Join(dir, entry.Name())
 			if walkErr := recurseIntoDir(ctx, parent, subDir, parentDeliveryPath+"/"+entry.Name(), depth, cfg, sb); walkErr != nil {
@@ -218,6 +230,12 @@ func recurseIntoDir(ctx context.Context, parent *ExtractionNode, dir string, par
 		childDeliveryPath := parentDeliveryPath + "/" + entry.Name()
 
 		child := &ExtractionNode{Path: childDeliveryPath, OriginalPath: childPath}
+		attach := func() {
+			if others := volumes[entry.Name()]; len(others) > 0 {
+				child.StatusDetail += "; InstallShield set, also covers " + strings.Join(others, ", ")
+			}
+			parent.Children = append(parent.Children, child)
+		}
 
 		if err := extractRecursive(ctx, child, childPath, childDeliveryPath, depth, cfg, sb); err != nil {
 			hardSecurityError := &safeguard.HardSecurityError{}
@@ -225,19 +243,19 @@ func recurseIntoDir(ctx context.Context, parent *ExtractionNode, dir string, par
 				child.Status = StatusSecurityBlocked
 				child.StatusDetail = err.Error()
 				if cfg.PolicyMode == config.PolicyPartial {
-					parent.Children = append(parent.Children, child)
+					attach()
 					continue
 				}
-				parent.Children = append(parent.Children, child)
+				attach()
 				return err
 			}
 			resourceLimitError := &safeguard.ResourceLimitError{}
 			if errors.As(err, &resourceLimitError) {
 				if cfg.PolicyMode == config.PolicyPartial {
-					parent.Children = append(parent.Children, child)
+					attach()
 					continue
 				}
-				parent.Children = append(parent.Children, child)
+				attach()
 				return err
 			}
 		}
@@ -248,7 +266,7 @@ func recurseIntoDir(ctx context.Context, parent *ExtractionNode, dir string, par
 		}
 
 		if child.Status != StatusSkipped || len(child.Children) > 0 {
-			parent.Children = append(parent.Children, child)
+			attach()
 		}
 	}
 
