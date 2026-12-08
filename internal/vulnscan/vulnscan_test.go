@@ -3,6 +3,7 @@ package vulnscan
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
@@ -10,6 +11,9 @@ import (
 
 func writeExecutable(t *testing.T, dir, name, body string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tools are shell scripts, which Windows cannot execute")
+	}
 	path := filepath.Join(dir, name)
 	content := "#!/bin/sh\nset -eu\n" + body + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {

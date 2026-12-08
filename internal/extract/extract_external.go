@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -13,23 +12,6 @@ import (
 	"github.com/TomTonic/extract-sbom/internal/safeguard"
 	"github.com/TomTonic/extract-sbom/internal/sandbox"
 )
-
-// sevenZipCandidates lists the binary names tried in priority order. The order
-// follows how common each name actually is, measured by installing the
-// dependency our own packages declare and listing what landed in PATH:
-//
-//	                            7z   7za  7zz
-//	Debian 13, Ubuntu 24.04     yes  yes  -
-//	Fedora 41                   yes  yes  -
-//	Arch                        yes  yes  -
-//	Alpine 3.22/3.23/edge       yes  -    yes
-//	macOS (sevenzip + p7zip)    yes  yes  yes
-//
-// 7z is present everywhere, so it is tried first. 7zz is next because Alpine
-// is the one platform that ships it instead of 7za. 7za comes last: it is the
-// "standalone" build with a reduced codec set, so it is the least capable of
-// the three and is only worth reaching when neither of the others exists.
-var sevenZipCandidates = []string{"7z", "7zz", "7za"}
 
 // lazily captured tool versions — populated on first successful use.
 var (
@@ -46,7 +28,7 @@ var (
 // (e.g. "7-Zip (z) 26.01 (arm64)").
 func captureSevenZipVersion(binary string) {
 	sevenZipVersionOnce.Do(func() {
-		out, err := exec.Command(binary, "i").Output() //nolint:gosec // binary is from a fixed candidate list
+		out, err := exec.Command(binary, "i").Output() //nolint:gosec // binary is resolved by locate7z from fixed names and directories
 		if err != nil {
 			return
 		}
@@ -117,42 +99,29 @@ func GetUsedUnshieldVersion() string { return unshieldVersionValue }
 // first use, or an empty string if unsquashfs was never invoked during this run.
 func GetUsedUnsquashfsVersion() string { return unsquashfsVersionValue }
 
-// resolve7zBinary returns the first available 7-Zip binary name and true,
-// or ("7z", false) if none is found (7z is used as the canonical name in
-// tool-missing diagnostics, since it is the name available on every platform
-// this tool targets).
-func resolve7zBinary() (string, bool) {
-	for _, name := range sevenZipCandidates {
-		if _, err := lookPath(name); err == nil {
-			return name, true
-		}
-	}
-	return "7z", false
-}
-
 // extract7z extracts CAB, MSI, 7z, RAR files using 7-Zip via the sandbox.
 // After extraction, safeguard validates the materialized output tree for
 // symlinks, special files, and resource limit violations. Path normalization
 // is delegated to the extractor/sandbox boundary.
 // password may be empty, in which case no -p flag is passed to 7-Zip.
 func extract7z(ctx context.Context, node *ExtractionNode, filePath string, sb sandbox.Sandbox, workDir string, limits config.Limits, password string) error {
-	binary, found := resolve7zBinary()
+	sevenZip, found := resolve7z()
 	if !found {
 		node.Status = StatusToolMissing
-		node.StatusDetail = "7zz (7-Zip) is not installed; cannot extract " + node.Format.Format.String()
-		node.Tool = binary
+		node.StatusDetail = sevenZip.name + " (7-Zip) is not installed; cannot extract " + node.Format.Format.String()
+		node.Tool = sevenZip.name
 		return nil
 	}
-	captureSevenZipVersion(binary)
+	captureSevenZipVersion(sevenZip.command)
 
 	outDir, err := os.MkdirTemp(workDir, "extract-sbom-7z-*")
 	if err != nil {
 		return fmt.Errorf("extract: create temp dir: %w", err)
 	}
 
-	node.Tool = binary
+	node.Tool = sevenZip.name
 	node.SandboxUsed = sb.Name()
-	if meta := collect7zListMetadata(ctx, binary, filePath); meta != nil {
+	if meta := collect7zListMetadata(ctx, sb, sevenZip.command, filePath); meta != nil {
 		node.ArchiveMeta = meta
 	}
 
@@ -160,10 +129,10 @@ func extract7z(ctx context.Context, node *ExtractionNode, filePath string, sb sa
 	if password != "" {
 		args = append(args, "-p"+password)
 	}
-	if err := sb.Run(ctx, binary, args, filePath, outDir); err != nil {
+	if err := sb.Run(ctx, sevenZip.command, args, filePath, outDir); err != nil {
 		os.RemoveAll(outDir)
 		node.Status = StatusFailed
-		node.StatusDetail = formatExtractionFailureDetail(binary, node, filePath, err)
+		node.StatusDetail = formatExtractionFailureDetail(sevenZip.name, node, filePath, err)
 		if ctx.Err() == context.DeadlineExceeded {
 			return ctx.Err()
 		}
@@ -261,7 +230,7 @@ func extract7zWithPasswords(ctx context.Context, node *ExtractionNode, filePath 
 // symlinks, special files, and resource limit violations.
 // passwords is the ordered list of candidate passwords to try; may be nil.
 func extractUnshield(ctx context.Context, node *ExtractionNode, filePath string, sb sandbox.Sandbox, workDir string, limits config.Limits, passwords []string) error {
-	if !isToolAvailable("unshield") {
+	if !IsToolAvailable("unshield") {
 		node.Status = StatusToolMissing
 		node.StatusDetail = "unshield is not installed; cannot extract InstallShield CAB"
 		node.Tool = "unshield"
@@ -336,7 +305,7 @@ func extractUnshield(ctx context.Context, node *ExtractionNode, filePath string,
 // extractSquashfs extracts a SquashFS image using unsquashfs when available,
 // falling back to 7-Zip if unsquashfs is not installed.
 func extractSquashfs(ctx context.Context, node *ExtractionNode, filePath string, sb sandbox.Sandbox, workDir string, limits config.Limits) error {
-	if !isToolAvailable("unsquashfs") {
+	if !IsToolAvailable("unsquashfs") {
 		// Fall back to 7z extraction.
 		return extract7zWithPasswords(ctx, node, filePath, sb, workDir, limits, nil)
 	}
@@ -380,41 +349,4 @@ func finalizeExternalExtraction(node *ExtractionNode, outDir string, limits conf
 	node.StatusDetail = fmt.Sprintf("extracted %d entries", entriesCount)
 
 	return nil
-}
-
-// isToolAvailable checks whether an external tool can be resolved from PATH.
-func isToolAvailable(tool string) bool {
-	_, err := lookPath(tool)
-	return err == nil
-}
-
-// IsToolAvailable exposes tool availability checks for other modules.
-func IsToolAvailable(tool string) bool {
-	return isToolAvailable(tool)
-}
-
-// Resolve7zBinary returns the first available 7-Zip binary name and true,
-// or ("7z", false) if none of the known candidates (7z, 7zz, 7za) is found.
-func Resolve7zBinary() (string, bool) {
-	return resolve7zBinary()
-}
-
-// lookPath is injected in tests to simulate tool presence.
-var lookPath = execLookPath
-
-// execLookPath delegates to lookPathImpl to keep a test-swappable boundary.
-func execLookPath(file string) (string, error) {
-	return lookPathImpl(file)
-}
-
-// lookPathImpl performs a minimal PATH search without shelling out.
-func lookPathImpl(file string) (string, error) {
-	path := os.Getenv("PATH")
-	for dir := range strings.SplitSeq(path, string(os.PathListSeparator)) {
-		full := filepath.Join(dir, file)
-		if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() && (info.Mode()&0o111) != 0 {
-			return full, nil
-		}
-	}
-	return "", fmt.Errorf("executable file not found in $PATH: %s", file)
 }

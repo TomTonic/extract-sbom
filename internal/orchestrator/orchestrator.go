@@ -119,8 +119,8 @@ func Run(ctx context.Context, cfg config.Config) Result {
 	} else {
 		if binary, found := extract.Resolve7zBinary(); !found {
 			cfg.EmitProgress(config.ProgressNormal,
-				"[extract-sbom] WARNING: 7zz not found on PATH. Extraction of MSI, CAB, 7z, and ISO archives will fail.")
-			addIssue("tool-availability", errors.New("7zz not found on PATH"))
+				"[extract-sbom] WARNING: 7-Zip (7z, 7zz or 7za) not found. Extraction of ZIP, TAR, MSI, CAB, 7z, RAR, and ISO archives will fail.")
+			addIssue("tool-availability", errors.New("7-Zip (7z, 7zz or 7za) not found"))
 		} else {
 			cfg.EmitProgress(config.ProgressNormal,
 				"[extract-sbom] 7-Zip binary: %s", binary)
@@ -132,7 +132,7 @@ func Run(ctx context.Context, cfg config.Config) Result {
 		}
 		if !extract.IsToolAvailable("unsquashfs") {
 			cfg.EmitProgress(config.ProgressNormal,
-				"[extract-sbom] INFO: unsquashfs not found on PATH. SquashFS extraction will fall back to 7zz.")
+				"[extract-sbom] INFO: unsquashfs not found on PATH. SquashFS extraction will fall back to 7-Zip.")
 		}
 	}
 

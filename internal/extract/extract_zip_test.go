@@ -15,7 +15,7 @@ import (
 
 func TestExtractZIPProducesExtractionTree(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -67,7 +67,7 @@ func TestExtractZIPProducesExtractionTree(t *testing.T) {
 
 func TestExtractUsesConfiguredWorkDir(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -102,7 +102,7 @@ func TestExtractUsesConfiguredWorkDir(t *testing.T) {
 
 func TestExtractZIPPathTraversalEntryIsNormalizedBy7Zip(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -165,7 +165,7 @@ func TestExtractZIPPathTraversalEntryIsNormalizedBy7Zip(t *testing.T) {
 
 func TestExtractZIPFileCountLimitPropagates(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()

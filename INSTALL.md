@@ -222,12 +222,16 @@ extraction tools) is Linux-only. On Windows, run with `--unsafe` in trusted
 environments when external tools are needed; see
 [section 6.5](#65-missing-bwrap-sandbox) below.
 
+7-Zip does not have to be on `PATH`: the official installer does not add
+itself there, so extract-sbom also looks for `7-Zip\7z.exe` in the Windows
+program directories. See [section 7.6](#76-windows).
+
 ## 4. Runtime Dependencies
 
 The binary itself has no external Go runtime dependencies. Certain input formats,
 however, require external tools at runtime:
 
-- 7-Zip (invoked as `7z`, `7zz` or `7za`, whichever is on `PATH` first): required for CAB, 7z, MSI payload, RAR, ISO, CPIO, TAR XZ/Zstd, and encrypted ZIP fallback extraction; also the Squashfs fallback extractor
+- 7-Zip (invoked as `7z`, `7zz` or `7za`, whichever is found first on `PATH`; on Windows also `7-Zip\7z.exe` in the program directories): required for CAB, 7z, MSI payload, RAR, ISO, CPIO, TAR XZ/Zstd, and encrypted ZIP fallback extraction; also the Squashfs fallback extractor
 - `unshield`: required for InstallShield CAB extraction
 - `unsquashfs` (squashfs-tools): preferred extractor for Squashfs filesystem images and Snap packages (`.snap`, `.squashfs`); 7-Zip is used as a fallback when it is absent
 - `bwrap` (Bubblewrap, Linux only): required for sandboxed external extraction unless `--unsafe` is used
@@ -277,6 +281,15 @@ three, and worth reaching for only when neither of the others exists.
 Checking only for `7zz` would wrongly report 7-Zip as missing on every
 platform except Alpine.
 
+On Windows the same names are looked up with their `.exe` suffix. If none is
+on `PATH`, extract-sbom tries `7-Zip\7z.exe` below `%ProgramW6432%`,
+`%ProgramFiles%` and `%ProgramFiles(x86)%`. To check from PowerShell:
+
+```powershell
+Get-Command 7z, 7zz, 7za -ErrorAction SilentlyContinue
+Test-Path "$env:ProgramFiles\7-Zip\7z.exe"
+```
+
 ## 6. How Missing Dependencies Show Up
 
 ### 6.1 Missing output or work directory permissions
@@ -293,7 +306,8 @@ Fix:
 ### 6.2 Missing 7-Zip
 
 When input requires 7-Zip-backed extraction (e.g., CAB, 7z, MSI, RAR, encrypted ZIP)
-and none of `7z`, `7zz`, `7za` is on `PATH`:
+and none of `7z`, `7zz`, `7za` is on `PATH` (nor, on Windows, installed in a
+program directory):
 
 - extraction node status becomes `tool-missing`
 - status detail mentions `7z (7-Zip) is not installed` - `7z` is the
@@ -370,6 +384,16 @@ sudo apk add p7zip unshield squashfs-tools bubblewrap
 
 `unshield` lives in the `community` repository - enable it in
 `/etc/apk/repositories` if it isn't already (it is on most installs).
+
+### 7.6 Windows
+
+Install [7-Zip](https://www.7-zip.org/) with its regular installer. The default
+location is detected automatically; if you install it elsewhere or use a
+portable copy, add its directory to `PATH`.
+
+`unshield` and `unsquashfs` are only needed for InstallShield CABs and as the
+preferred Squashfs extractor. If you have Windows builds of them, put them on
+`PATH`.
 
 ## 8. Minimal Post-Install Smoke Test
 

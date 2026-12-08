@@ -4,6 +4,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -13,6 +14,17 @@ import (
 
 	"github.com/TomTonic/extract-sbom/internal/config"
 )
+
+// testBinary returns the path of the running test binary, the one executable
+// that is guaranteed to exist on every operating system.
+func testBinary(t *testing.T) string {
+	t.Helper()
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 // TestPassthroughSandboxAlwaysAvailable verifies that the passthrough
 // sandbox reports itself as available on all platforms.
@@ -55,7 +67,7 @@ func TestPassthroughSandboxRunSucceedsWithRealCommand(t *testing.T) {
 	t.Parallel()
 
 	sb := NewPassthroughSandbox()
-	err := sb.Run(context.Background(), "true", nil, "/tmp/input", "/tmp/output")
+	err := sb.Run(context.Background(), testBinary(t), []string{"-test.list", "^$"}, "/tmp/input", "/tmp/output")
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -67,9 +79,9 @@ func TestPassthroughSandboxRunReportsNonZeroExit(t *testing.T) {
 	t.Parallel()
 
 	sb := NewPassthroughSandbox()
-	err := sb.Run(context.Background(), "false", nil, "/tmp/input", "/tmp/output")
-	if err == nil {
-		t.Error("expected error for non-zero exit, got nil")
+	err := sb.Run(context.Background(), testBinary(t), []string{"-no-such-flag"}, "/tmp/input", "/tmp/output")
+	if err == nil || !strings.Contains(err.Error(), "exit status") {
+		t.Errorf("error = %v, want a non-zero exit status", err)
 	}
 }
 
@@ -352,6 +364,101 @@ func TestBwrapSandboxRunCannotAccessFilesOutsideMounts(t *testing.T) {
 	err := sb.Run(context.Background(), "cat", []string{secretPath}, inputFile, outputDir)
 	if err == nil {
 		t.Fatal("expected cat of a file outside the sandbox mounts to fail, but it succeeded — sandbox isolation is broken")
+	}
+}
+
+// TestBwrapSandboxInspectIsReadOnly validates that listing a hostile delivery
+// is isolated like extracting it.
+//
+// Part of the system: Bubblewrap backend of the sandbox module.
+// Expected outcome: the tool can read the input and its output is returned, but
+// it can neither read other host files nor modify the input directory.
+func TestBwrapSandboxInspectIsReadOnly(t *testing.T) {
+	t.Parallel()
+
+	sb := NewBwrapSandbox()
+	if !sb.Available() {
+		t.Skip("bwrap not available on this system")
+	}
+
+	inputDir := t.TempDir()
+	inputFile := filepath.Join(inputDir, "input.txt")
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	for _, file := range []string{inputFile, secretFile} {
+		if err := os.WriteFile(file, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var out bytes.Buffer
+	if err := sb.Inspect(context.Background(), "cat", []string{inputFile}, inputFile, &out); err != nil {
+		t.Fatalf("Inspect of the input failed: %v", err)
+	}
+	if out.String() != "content" {
+		t.Errorf("output = %q, want %q", out.String(), "content")
+	}
+
+	out.Reset()
+	if err := sb.Inspect(context.Background(), "cat", []string{secretFile}, inputFile, &out); err == nil || out.Len() > 0 {
+		t.Errorf("host file outside the input directory was readable: err=%v output=%q", err, out.String())
+	}
+	if err := sb.Inspect(context.Background(), "cp", []string{inputFile, "/input/planted"}, inputFile, &out); err == nil {
+		t.Error("input directory was writable")
+	}
+	if _, err := os.Stat(filepath.Join(inputDir, "planted")); !os.IsNotExist(err) {
+		t.Errorf("file was planted in the host input directory: %v", err)
+	}
+}
+
+// TestBuildBwrapArgsMountsOutputOnlyWhenRequested validates which host
+// directories a sandboxed tool can write to.
+//
+// Part of the system: Bubblewrap command construction in the sandbox module.
+// Expected outcome: extraction gets exactly the output directory as a writable
+// mount; inspection gets none, and its arguments are still translated.
+func TestBuildBwrapArgsMountsOutputOnlyWhenRequested(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("bwrap command lines use Unix paths")
+	}
+
+	extract := strings.Join(buildBwrapArgs("/usr/bin/7z", "7z", []string{"x", "/in/a.zip", "-o/out"}, "/in/a.zip", "/out"), " ")
+	if !strings.Contains(extract, " --bind /out /output ") || !strings.HasSuffix(extract, " -- /tool/7z x /input/a.zip -o/output") {
+		t.Errorf("unexpected extraction command line: %s", extract)
+	}
+
+	inspect := strings.Join(buildBwrapArgs("/usr/bin/7z", "7z", []string{"l", "/in/a.zip"}, "/in/a.zip", ""), " ")
+	if strings.Contains(inspect, " --bind ") || !strings.HasSuffix(inspect, " -- /tool/7z l /input/a.zip") {
+		t.Errorf("unexpected inspection command line: %s", inspect)
+	}
+}
+
+// TestInspectWithoutBwrap validates listing behavior on hosts without bwrap.
+//
+// Part of the system: passthrough and denied backends of the sandbox module.
+// Expected outcome: with --unsafe the tool's output is returned; without it
+// the tool is not started and the error points to --unsafe.
+func TestInspectWithoutBwrap(t *testing.T) {
+	t.Parallel()
+
+	self := testBinary(t)
+	args := []string{"-test.list", "^TestInspectWithoutBwrap$"}
+
+	var out bytes.Buffer
+	if err := NewPassthroughSandbox().Inspect(context.Background(), self, args, "input", &out); err != nil {
+		t.Fatalf("passthrough Inspect failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "TestInspectWithoutBwrap") {
+		t.Errorf("passthrough output = %q, want the tool's standard output", out.String())
+	}
+
+	out.Reset()
+	err := NewDeniedSandbox().Inspect(context.Background(), self, args, "input", &out)
+	if err == nil || !strings.Contains(err.Error(), "--unsafe") {
+		t.Errorf("denied error = %v, want a hint to --unsafe", err)
+	}
+	if out.Len() > 0 {
+		t.Errorf("denied sandbox ran the tool: %q", out.String())
 	}
 }
 

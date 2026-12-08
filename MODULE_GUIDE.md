@@ -405,6 +405,10 @@ type Sandbox interface {
     // inputPath is bind-mounted read-only; outputDir is bind-mounted read-write.
     Run(ctx context.Context, cmd string, args []string, inputPath string, outputDir string) error
 
+    // Inspect executes a command that only reads the input (e.g. an archive
+    // listing) and streams its standard output. No writable host directory.
+    Inspect(ctx context.Context, cmd string, args []string, inputPath string, stdout io.Writer) error
+
     // Available reports whether this sandbox mechanism is functional.
     Available() bool
 
@@ -454,7 +458,12 @@ bwrap \
 - If unavailable and `cfg.Unsafe == false`, `Resolve()` returns
   `DeniedSandbox` plus a non-nil error so the condition is explicit and
   deterministic in reports.
-- The same sandbox interface is used for both `7z` and `unshield` invocations.
+- The same sandbox interface is used for `7z`, `unshield` and `unsquashfs`.
+- Every tool invocation that opens untrusted input goes through this interface,
+  including the `7z l -slt` listing that supplies archive details for the report
+  (`Inspect`, which omits the `--bind <output-dir> /output` mount). Only the
+  version queries (`7z i`, `unshield --version`, `unsquashfs -version`) run
+  directly; they receive no input file.
 - Every invocation is logged with the sandbox name for the audit trail.
 
 ---
@@ -509,7 +518,8 @@ func Extract(ctx context.Context, inputPath string, cfg config.Config, sandbox s
 - `extract.go`: package-level extraction model overview
 - `types.go`: extraction statuses and node metadata structures
 - `extract_flow.go`: recursive traversal, status assignment order, policy handling
-- `extract_external.go`: sandboxed `7z`/`unshield` integration and tool lookup
+- `extract_external.go`: sandboxed `7z`/`unshield` integration
+- `tool_lookup.go`: locating external tools, including 7-Zip on Windows
 - `msi.go`: direct MSI metadata parsing (`_StringPool`, `_StringData`, `Property`)
 
 **Syft-first dispatch logic:**
@@ -1100,6 +1110,17 @@ All three external binaries are optional at runtime. If a required tool is
 missing (and, for Squashfs, the 7-Zip fallback also cannot handle the image),
 the corresponding node is recorded as non-extractable/tool-missing in the SBOM.
 Each is always invoked through the sandbox interface when available.
+
+Tools are looked up with Go's `exec.LookPath`, the same lookup the sandbox uses
+to run them, so detection and execution follow the same platform rules
+(execute permission on Unix, `PATHEXT` on Windows). 7-Zip has one addition:
+its official Windows installer does not modify `PATH`, so on Windows `extract`
+also checks `7-Zip\7z.exe` in the program directories. `PATH` takes precedence,
+and reports show the tool name (`7z`), never the host-specific path.
+
+CI covers this on a Windows runner with a regular 7-Zip installation (job
+`windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
+shell script are skipped there.
 
 ### 5.5 Syft-First Principle
 

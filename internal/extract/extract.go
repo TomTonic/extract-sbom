@@ -7,6 +7,7 @@
 // Implementation files are responsibility-focused:
 // - types.go: extraction domain model and statuses
 // - extract_flow.go: recursive traversal and status assignment flow
-// - extract_external.go: sandboxed 7zz/unshield extraction and tool lookup
+// - extract_external.go: sandboxed 7-Zip/unshield extraction
+// - tool_lookup.go: locating external tools
 // - msi.go: direct MSI metadata parsing from OLE streams
 package extract

@@ -13,7 +13,7 @@ import (
 
 func TestExtractTARGZProducesExtractionTree(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -48,7 +48,7 @@ func TestExtractTARGZProducesExtractionTree(t *testing.T) {
 
 func TestExtractTARWithSymlinkRejects(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -110,7 +110,7 @@ func TestExtractTARWithSymlinkRejects(t *testing.T) {
 
 func TestExtractPlainTARProducesExtractionTree(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -142,7 +142,7 @@ func TestExtractPlainTARProducesExtractionTree(t *testing.T) {
 
 func TestExtractPlainTARExecutableFileDoesNotTripSpecialFile(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -190,7 +190,7 @@ func TestExtractPlainTARExecutableFileDoesNotTripSpecialFile(t *testing.T) {
 
 func TestExtractBzip2TARInvalidDataFailsGracefully(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()

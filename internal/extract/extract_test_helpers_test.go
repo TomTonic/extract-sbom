@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,6 +25,10 @@ type recordingSandbox struct {
 	name  string
 	calls []sandboxCall
 	run   func(cmd string, args []string, inputPath string, outputDir string) error
+
+	inspections []sandboxCall
+	listing     string // standard output of Inspect
+	inspectErr  error
 }
 
 func (s *recordingSandbox) Run(_ context.Context, cmd string, args []string, inputPath string, outputDir string) error {
@@ -37,6 +42,14 @@ func (s *recordingSandbox) Run(_ context.Context, cmd string, args []string, inp
 		return s.run(cmd, args, inputPath, outputDir)
 	}
 	return nil
+}
+
+func (s *recordingSandbox) Inspect(_ context.Context, cmd string, args []string, inputPath string, stdout io.Writer) error {
+	s.inspections = append(s.inspections, sandboxCall{cmd: cmd, args: append([]string(nil), args...), inputPath: inputPath})
+	if _, err := io.WriteString(stdout, s.listing); err != nil {
+		return err
+	}
+	return s.inspectErr
 }
 
 func (s *recordingSandbox) Available() bool {

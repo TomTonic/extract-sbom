@@ -36,7 +36,7 @@ func TestExtract7zMarksToolMissingWhenUnavailable(t *testing.T) {
 	if node.Status != StatusToolMissing {
 		t.Fatalf("status = %v, want %v", node.Status, StatusToolMissing)
 	}
-	wantTool, _ := resolve7zBinary()
+	wantTool, _ := Resolve7zBinary()
 	if node.Tool != wantTool {
 		t.Fatalf("tool = %q, want %q", node.Tool, wantTool)
 	}
@@ -72,7 +72,7 @@ func TestExtract7zUsesSandboxOutputAndSummarizesFiles(t *testing.T) {
 	if len(sb.calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(sb.calls))
 	}
-	wantCmd, _ := resolve7zBinary()
+	wantCmd, _ := Resolve7zBinary()
 	if sb.calls[0].cmd != wantCmd {
 		t.Fatalf("cmd = %q, want %q", sb.calls[0].cmd, wantCmd)
 	}
@@ -193,7 +193,7 @@ func TestExtract7zToolMissingRecordsStatusCorrectly(t *testing.T) {
 	if tree.Status != StatusToolMissing {
 		t.Errorf("status = %v, want StatusToolMissing", tree.Status)
 	}
-	wantTool, _ := resolve7zBinary()
+	wantTool, _ := Resolve7zBinary()
 	if tree.Tool != wantTool {
 		t.Errorf("Tool = %q, want %q", tree.Tool, wantTool)
 	}

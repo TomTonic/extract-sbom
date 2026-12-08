@@ -84,8 +84,9 @@ func ValidatePath(name string, baseDir string) error {
 		}
 	}
 
-	// Reject absolute paths.
-	if filepath.IsAbs(name) {
+	// Reject absolute paths. filepath.IsAbs alone is not enough on Windows, where
+	// it accepts rooted ("/etc/passwd") and drive-relative ("C:file") paths.
+	if filepath.IsAbs(name) || os.IsPathSeparator(name[0]) || filepath.VolumeName(name) != "" {
 		return &HardSecurityError{
 			Violation: "absolute-path",
 			Path:      name,

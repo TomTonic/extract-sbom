@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -37,6 +38,10 @@ func TestReportProcessingErrorsClassToolMissing(t *testing.T) {
 	report := runHumanReportForInput(t, inputPath, func(cfg *config.Config) {
 		cfg.Unsafe = true
 		t.Setenv("PATH", "")
+		// On Windows 7-Zip is also found in the program directories.
+		for _, key := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
+			t.Setenv(key, "")
+		}
 	})
 
 	row, ok := findExtractionProcessingRow(report, filepath.Base(inputPath))
@@ -57,6 +62,9 @@ func TestReportProcessingErrorsClassSecurityBlocked(t *testing.T) {
 	row, ok := findExtractionProcessingRow(report, filepath.Base(inputPath))
 	if !ok {
 		t.Fatalf("processing row for %q not found; report:\n%s", filepath.Base(inputPath), report)
+	}
+	if runtime.GOOS == "windows" && row.Class == "extraction-failed" {
+		return // 7-Zip for Windows may refuse the link itself, which is just as safe
 	}
 	if row.Class != "security-blocked" {
 		t.Fatalf("class = %q, want %q", row.Class, "security-blocked")
@@ -448,6 +456,9 @@ func createPasswordProtectedZIP(t *testing.T, dir string, name string, password 
 
 func writeExecutableScript(t *testing.T, path string, content string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tools are shell scripts, which Windows cannot execute")
+	}
 	//nolint:gosec // G306: test fixture must be executable.
 	if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 		t.Fatal(err)

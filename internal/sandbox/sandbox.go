@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -35,6 +36,19 @@ type Sandbox interface {
 	//
 	// Returns an error if execution fails or the sandbox cannot be established.
 	Run(ctx context.Context, cmd string, args []string, inputPath string, outputDir string) error
+
+	// Inspect executes a command that only reads the input, such as an archive
+	// listing, and streams its standard output to stdout. It exists so that
+	// such commands get the same isolation as Run: no tool may open untrusted
+	// input outside the sandbox. The command gets no writable host directory.
+	//
+	// Parameters are the same as for Run, except:
+	//   - stdout: receives the standard output; it is untrusted data of
+	//     unbounded size, so callers should process it as a stream
+	//
+	// Returns an error if execution fails or the sandbox cannot be established.
+	// Output written before a failure has already been passed to stdout.
+	Inspect(ctx context.Context, cmd string, args []string, inputPath string, stdout io.Writer) error
 
 	// Available reports whether this sandbox mechanism is functional on the
 	// current system.
@@ -81,12 +95,21 @@ func (b *BwrapSandbox) Name() string {
 // shadow problem that would hide binaries stored under /tmp (e.g. in test
 // temp directories).
 func (b *BwrapSandbox) Run(ctx context.Context, cmd string, args []string, inputPath string, outputDir string) error {
+	return b.execute(ctx, cmd, args, inputPath, outputDir, nil)
+}
+
+// Inspect executes a read-only command under the same isolation as Run, but
+// without mounting an output directory.
+func (b *BwrapSandbox) Inspect(ctx context.Context, cmd string, args []string, inputPath string, stdout io.Writer) error {
+	return b.execute(ctx, cmd, args, inputPath, "", stdout)
+}
+
+// execute implements Run and Inspect. An empty outputDir means that no writable
+// host directory is mounted; a nil stdout discards the standard output.
+func (b *BwrapSandbox) execute(ctx context.Context, cmd string, args []string, inputPath string, outputDir string, stdout io.Writer) error {
 	if !b.Available() {
 		return errors.New("sandbox: bwrap is not available")
 	}
-
-	inputDir := filepath.Dir(inputPath)
-	inputName := filepath.Base(inputPath)
 
 	// Resolve the actual command to execute inside the sandbox.
 	cmdPath, err := exec.LookPath(cmd)
@@ -94,14 +117,35 @@ func (b *BwrapSandbox) Run(ctx context.Context, cmd string, args []string, input
 		return fmt.Errorf("sandbox: cannot find %s: %w", cmd, err)
 	}
 
+	c := exec.CommandContext(ctx, b.bwrapPath, buildBwrapArgs(cmdPath, filepath.Base(cmd), args, inputPath, outputDir)...) //nolint:gosec // G204: fixed sandbox binary; tool arguments are passed without a shell
+	var stderr bytes.Buffer
+	c.Stdout = stdout
+	c.Stderr = &stderr
+
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("sandbox: bwrap execution failed: %w\nstderr: %s", err, stderr.String())
+	}
+
+	return nil
+}
+
+// buildBwrapArgs returns the complete bwrap command line for running the tool
+// at cmdPath, with host paths in args translated to sandbox paths. If outputDir
+// is empty, the sandbox has no writable host directory.
+func buildBwrapArgs(cmdPath string, toolName string, args []string, inputPath string, outputDir string) []string {
+	inputDir := filepath.Dir(inputPath)
+	inputName := filepath.Base(inputPath)
+
 	// Mount the binary at /tool/<name> so it is accessible regardless of
 	// where it lives on the host (including /tmp which is shadowed by
 	// --tmpfs /tmp) and regardless of the PATH inside the sandbox.
-	toolInsideSandbox := "/tool/" + filepath.Base(cmd)
+	toolInsideSandbox := "/tool/" + toolName
 
-	bwrapArgs := []string{
-		"--ro-bind", inputDir, "/input",
-		"--bind", outputDir, "/output",
+	bwrapArgs := []string{"--ro-bind", inputDir, "/input"}
+	if outputDir != "" {
+		bwrapArgs = append(bwrapArgs, "--bind", outputDir, "/output")
+	}
+	bwrapArgs = append(bwrapArgs,
 		"--ro-bind", "/usr", "/usr",
 		"--ro-bind", "/lib", "/lib",
 		"--symlink", "/usr/lib64", "/lib64",
@@ -118,7 +162,7 @@ func (b *BwrapSandbox) Run(ctx context.Context, cmd string, args []string, input
 		"--die-with-parent",
 		"--",
 		toolInsideSandbox,
-	}
+	)
 
 	// Replace input/output paths in args with sandbox-internal paths. This
 	// must find the path even when it is not the whole argument — callers
@@ -127,19 +171,13 @@ func (b *BwrapSandbox) Run(ctx context.Context, cmd string, args []string, input
 	for _, arg := range args {
 		sandboxArg := arg
 		sandboxArg = replacePathOccurrence(sandboxArg, inputPath, "/input/"+inputName)
-		sandboxArg = replacePathOccurrence(sandboxArg, outputDir, "/output")
+		if outputDir != "" {
+			sandboxArg = replacePathOccurrence(sandboxArg, outputDir, "/output")
+		}
 		bwrapArgs = append(bwrapArgs, sandboxArg)
 	}
 
-	var stderr bytes.Buffer
-	c := exec.CommandContext(ctx, b.bwrapPath, bwrapArgs...)
-	c.Stderr = &stderr
-
-	if err := c.Run(); err != nil {
-		return fmt.Errorf("sandbox: bwrap execution failed: %w\nstderr: %s", err, stderr.String())
-	}
-
-	return nil
+	return bwrapArgs
 }
 
 // isUnderMountedPrefix reports whether dir falls under one of the
@@ -199,6 +237,17 @@ func (p *PassthroughSandbox) Name() string {
 // Run executes the command directly without sandbox isolation.
 // The inputPath and outputDir are used as-is on the host filesystem.
 func (p *PassthroughSandbox) Run(ctx context.Context, cmd string, args []string, _ string, _ string) error {
+	return p.execute(ctx, cmd, args, nil)
+}
+
+// Inspect executes the read-only command directly without sandbox isolation
+// and streams its standard output to stdout.
+func (p *PassthroughSandbox) Inspect(ctx context.Context, cmd string, args []string, _ string, stdout io.Writer) error {
+	return p.execute(ctx, cmd, args, stdout)
+}
+
+// execute implements Run and Inspect. A nil stdout discards the output.
+func (p *PassthroughSandbox) execute(ctx context.Context, cmd string, args []string, stdout io.Writer) error {
 	cmdPath, err := exec.LookPath(cmd)
 	if err != nil {
 		return fmt.Errorf("sandbox: cannot find %s: %w", cmd, err)
@@ -206,6 +255,7 @@ func (p *PassthroughSandbox) Run(ctx context.Context, cmd string, args []string,
 
 	var stderr bytes.Buffer
 	c := exec.CommandContext(ctx, cmdPath, args...)
+	c.Stdout = stdout
 	c.Stderr = &stderr
 
 	if err := c.Run(); err != nil {
@@ -241,6 +291,12 @@ func (d *DeniedSandbox) Name() string {
 func (d *DeniedSandbox) Run(_ context.Context, cmd string, _ []string, _ string, _ string) error {
 	return fmt.Errorf("sandbox: cannot execute %s: bwrap is not available and --unsafe was not specified; "+
 		"pass --unsafe to allow unsandboxed extraction", cmd)
+}
+
+// Inspect always fails like Run: reading untrusted input with an external tool
+// needs isolation or an explicit opt-in just as much as extracting it.
+func (d *DeniedSandbox) Inspect(ctx context.Context, cmd string, args []string, inputPath string, _ io.Writer) error {
+	return d.Run(ctx, cmd, args, inputPath, "")
 }
 
 // Resolve determines the appropriate sandbox implementation based on the

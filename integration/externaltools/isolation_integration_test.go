@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 
 func writeExecutable(t *testing.T, dir, name, scriptBody string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tools are shell scripts, which Windows cannot execute")
+	}
 	path := filepath.Join(dir, name)
 	content := "#!/bin/sh\nset -eu\n" + scriptBody + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -239,6 +243,10 @@ func Test7zzIntegrationToolMissingRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", pathOnlyDir)
+	// On Windows 7-Zip is also found in the program directories.
+	for _, key := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
+		t.Setenv(key, "")
+	}
 
 	input := createCABInput(t, dir)
 	cfg := baseConfig(input, dir)

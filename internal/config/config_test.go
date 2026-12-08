@@ -330,7 +330,8 @@ func TestConfigValidateRejectsNonWritableOutputDir(t *testing.T) {
 	}()
 
 	probeFile := filepath.Join(outputDir, "probe")
-	if _, err := os.Create(probeFile); err == nil {
+	if probe, err := os.Create(probeFile); err == nil { //nolint:gosec // G304: path is inside the test's temp dir
+		_ = probe.Close()
 		_ = os.Remove(probeFile)
 		t.Skip("current user can still write to readonly-output; skipping non-writable directory check")
 	}
