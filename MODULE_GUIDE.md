@@ -1173,6 +1173,12 @@ CI covers this on a Windows runner with a regular 7-Zip installation (job
 `windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
 shell script are skipped there.
 
+A second job, `windows-no-admin`, follows the instructions for the tools folder
+as a Windows user without administrator rights. It uses the real 7-Zip, Grype and
+unshield to inspect an MSI file, InstallShield cabinets, a vulnerable library and
+a cabinet with path traversal. The downloads are pinned by version and checksum;
+Grype also loads its current vulnerability database.
+
 ### 5.5 Syft-First Principle
 
 Before extract-sbom extracts any file, it checks whether Syft has a
