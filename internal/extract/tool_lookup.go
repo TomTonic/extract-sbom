@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"github.com/TomTonic/extract-sbom/internal/toolsearch"
 )
 
 // sevenZipCandidates lists the binary names tried in priority order. The order
@@ -45,7 +47,11 @@ type sevenZipLocation struct {
 
 // locate7z finds the 7-Zip executable to use.
 //
-// PATH always wins, so users can override the choice. On Windows the standard
+// toolsDir is the tools folder next to extract-sbom, or empty. Any 7-Zip in it
+// wins, even if PATH offers a name with higher priority. The folder is the first
+// entry of PATH (see package toolsearch), so the bare name is enough to run it.
+//
+// PATH comes next, so users can override the choice. On Windows the standard
 // installation directories are searched as well, because the official 7-Zip
 // installer does not add itself to PATH.
 //
@@ -54,7 +60,15 @@ type sevenZipLocation struct {
 //
 // goos and getenv are parameters so the Windows behavior is testable on every
 // platform; production code passes runtime.GOOS and os.Getenv.
-func locate7z(goos string, getenv func(string) string) (sevenZipLocation, bool) {
+func locate7z(goos string, getenv func(string) string, toolsDir string) (sevenZipLocation, bool) {
+	if toolsDir != "" {
+		for _, name := range sevenZipCandidates {
+			if _, err := lookPath(filepath.Join(toolsDir, name)); err == nil {
+				return sevenZipLocation{name: name, command: name}, true
+			}
+		}
+	}
+
 	for _, name := range sevenZipCandidates {
 		if _, err := lookPath(name); err == nil {
 			return sevenZipLocation{name: name, command: name}, true
@@ -80,7 +94,7 @@ func locate7z(goos string, getenv func(string) string) (sevenZipLocation, bool) 
 
 // resolve7z locates 7-Zip on the current host; see locate7z.
 func resolve7z() (sevenZipLocation, bool) {
-	return locate7z(runtime.GOOS, os.Getenv)
+	return locate7z(runtime.GOOS, os.Getenv, toolsearch.Dir())
 }
 
 // Resolve7zBinary returns the canonical name of the 7-Zip binary that will be

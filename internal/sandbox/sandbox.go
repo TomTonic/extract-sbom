@@ -259,7 +259,7 @@ func (p *PassthroughSandbox) execute(ctx context.Context, cmd string, args []str
 	c.Stderr = &stderr
 
 	if err := c.Run(); err != nil {
-		return fmt.Errorf("sandbox: %s execution failed: %w\nstderr: %s", cmd, err, stderr.String())
+		return fmt.Errorf("sandbox: %s execution failed: %w\nstderr: %s", filepath.Base(cmd), err, stderr.String())
 	}
 
 	return nil

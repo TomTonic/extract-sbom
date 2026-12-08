@@ -31,11 +31,12 @@ import (
 	"github.com/TomTonic/extract-sbom/internal/buildinfo"
 	"github.com/TomTonic/extract-sbom/internal/config"
 	"github.com/TomTonic/extract-sbom/internal/orchestrator"
+	"github.com/TomTonic/extract-sbom/internal/toolsearch"
 )
 
 // main executes the CLI command and maps setup/validation failures to exit 2.
 func main() {
-	if err := skipCurrentDirInToolSearch(); err != nil {
+	if err := toolsearch.Setup(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(2)
 	}
@@ -113,6 +114,9 @@ Configuration can be set via:
 			}
 
 			fmt.Fprintf(os.Stderr, "Generator: extract-sbom %s\n", bi.String())
+			if dir := toolsearch.Dir(); dir != "" {
+				fmt.Fprintf(os.Stderr, "Tools folder: %s\n", dir)
+			}
 
 			// Print unsafe warning.
 			if cfg.Unsafe {

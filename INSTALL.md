@@ -224,7 +224,9 @@ environments when external tools are needed; see
 
 7-Zip does not have to be on `PATH`: the official installer does not add
 itself there, so extract-sbom also looks for `7-Zip\7z.exe` in the Windows
-program directories. See [section 7.6](#76-windows).
+program directories. See [section 7.6](#76-windows), or
+[section 7.7](#77-without-administrator-rights-tools-folder) if you cannot
+install software.
 
 ## 4. Runtime Dependencies
 
@@ -283,7 +285,8 @@ Checking only for `7zz` would wrongly report 7-Zip as missing on every
 platform except Alpine.
 
 On Windows the same names are looked up with their `.exe` suffix. If none is
-on `PATH`, extract-sbom tries `7-Zip\7z.exe` below `%ProgramW6432%`,
+in the [tools folder](#77-without-administrator-rights-tools-folder) or on
+`PATH`, extract-sbom tries `7-Zip\7z.exe` below `%ProgramW6432%`,
 `%ProgramFiles%` and `%ProgramFiles(x86)%`. To check from PowerShell:
 
 ```powershell
@@ -403,10 +406,10 @@ scoop install 7zip grype unshield
 
 - **7-Zip**: the regular installer from [7-zip.org](https://www.7-zip.org/) works
   as well. The default location is detected automatically; if you install it
-  elsewhere or use a portable copy, add its directory to `PATH`.
-- **Grype** and **unshield** must be on `PATH`. The package managers take care of
-  that; open a new terminal afterwards. If you download `grype.exe` manually, add
-  its directory to `PATH`. Copies in the current directory are deliberately
+  elsewhere, add its directory to `PATH`.
+- **Grype** and **unshield** must be on `PATH` or in the
+  [tools folder](#77-without-administrator-rights-tools-folder). The package
+  managers take care of `PATH`; open a new terminal afterwards. Copies in the current directory are deliberately
   ignored, because that directory may contain untrusted files.
 - **unshield** has no official Windows download. The command above uses the build
   from the [Scoop](https://scoop.sh/) package manager.
@@ -417,6 +420,44 @@ MSI files need no tool besides 7-Zip. To check from PowerShell:
 ```powershell
 Get-Command grype, unshield
 ```
+
+### 7.7 Without administrator rights: tools folder
+
+extract-sbom itself needs no installation. To provide the external tools without
+installing them, create a folder named `extract-sbom-tools` next to the
+extract-sbom executable and put them there. Example for Windows:
+
+```text
+extract-sbom.exe
+extract-sbom-tools\
+  7z.exe
+  7z.dll
+  grype.exe       (only for --grype)
+  unshield.exe    (only for InstallShield CABs)
+  zlib1.dll       (belongs to unshield.exe)
+```
+
+- Tools in this folder are used before those on `PATH`. At startup extract-sbom
+  prints `Tools folder: ...` if it found the folder.
+- Tools directly next to `extract-sbom.exe` are ignored. Otherwise a delivery
+  unpacked in the same folder could smuggle in its own `7z.exe`.
+- Only put files there that you trust, and update them yourself.
+- The folder works on Linux and macOS as well, for example with the standalone
+  `7zz` from [7-zip.org](https://www.7-zip.org/). Under `bwrap` a tool must be a
+  single file, because other files in the folder are not visible in the sandbox.
+
+On Windows, unpack `7z.exe` and `7z.dll` from the 7-Zip MSI package. This does
+not install anything; the target must be an absolute path:
+
+```powershell
+msiexec /a 7z<version>-x64.msi /qb TARGETDIR="$env:TEMP\7zip"
+```
+
+The files are then in `Files\7-Zip` below that folder. Do not use `7za.exe` from
+the "7-Zip Extra" package: it lacks formats such as MSI, ISO and RAR.
+
+If your organization blocks programs in user folders, for example with AppLocker,
+the tools folder does not help; ask your administrator.
 
 ## 8. Minimal Post-Install Smoke Test
 

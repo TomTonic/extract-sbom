@@ -108,7 +108,7 @@ func TestLocate7z(t *testing.T) {
 				}
 			}
 
-			got, found := locate7z(tt.goos, getenv)
+			got, found := locate7z(tt.goos, getenv, "")
 
 			if found != tt.wantFound {
 				t.Fatalf("found = %t, want %t", found, tt.wantFound)
@@ -124,6 +124,31 @@ func TestLocate7z(t *testing.T) {
 				t.Errorf("command = %q, want %q", got.command, wantCommand)
 			}
 		})
+	}
+}
+
+// TestLocate7zPrefersToolsFolder validates a user who provides the standalone
+// build "7zz" in the tools folder while the system offers "7z".
+//
+// Part of the system: external tool lookup in the extract module.
+// Expected outcome: the copy from the tools folder is used, although "7z" has
+// the higher priority among the names.
+func TestLocate7zPrefersToolsFolder(t *testing.T) {
+	lookPathMu.Lock()
+	defer lookPathMu.Unlock()
+
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	toolsDir, pathDir := t.TempDir(), t.TempDir()
+	writeFakeTool(t, filepath.Join(toolsDir, "7zz"+suffix))
+	writeFakeTool(t, filepath.Join(pathDir, "7z"+suffix))
+	t.Setenv("PATH", toolsDir+string(os.PathListSeparator)+pathDir)
+
+	got, found := locate7z(runtime.GOOS, os.Getenv, toolsDir)
+	if want := (sevenZipLocation{name: "7zz", command: "7zz"}); !found || got != want {
+		t.Errorf("got %+v (found=%t), want %+v", got, found, want)
 	}
 }
 

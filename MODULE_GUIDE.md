@@ -217,6 +217,7 @@ internal/
   report/               Audit report generation
   policy/               Policy enforcement (strict / partial)
   orchestrator/         End-to-end pipeline coordination
+  toolsearch/           Search rules for external tools
 ```
 
 ---
@@ -1019,6 +1020,40 @@ func Run(ctx context.Context, sbomPath string, enabled bool) (*Result, error)
 
 ---
 
+### 3.13 `internal/toolsearch`
+
+**Purpose:** Defines where external tools are searched. It adjusts the process
+environment once at startup; `extract`, `sandbox` and `vulnscan` keep using the
+standard lookup of `os/exec`.
+
+**Interface:**
+
+```go
+const DirName = "extract-sbom-tools"
+
+func Setup() error // called once by main
+func Dir() string  // tools folder in use, or ""
+```
+
+**Design decisions:**
+
+- **Tools folder.** If a folder named `extract-sbom-tools` exists next to the
+  executable, it is searched before `PATH`. Users without administrator rights
+  can provide the tools as plain files this way.
+- **A folder of its own.** Tools directly next to the executable are not used.
+  That may be a download folder, in which a delivery with its own `7z.exe` gets
+  unpacked; extract-sbom would then run a program from the untrusted input.
+- **No silent fallback.** If the folder exists but cannot be used, the program
+  ends with exit code 2.
+- **7-Zip names.** Any 7-Zip in the folder wins, even if `PATH` offers a name with
+  higher priority. `extract` therefore asks for `Dir()` explicitly.
+- **Current directory on Windows.** Windows searches it before `PATH`. Go refuses
+  to run a tool found there, but then ignores the installed copy as well, so a
+  `7z.exe` or `grype.exe` in a delivery folder would disable the real tool.
+  `Setup` sets `NoDefaultCurrentDirectoryInExePath` to prevent this.
+
+---
+
 ## 4. Data Flow Diagram
 
 ```text
@@ -1131,12 +1166,8 @@ its official Windows installer does not modify `PATH`, so on Windows `extract`
 also checks `7-Zip\7z.exe` in the program directories. `PATH` takes precedence,
 and reports show the tool name (`7z`), never the host-specific path.
 
-Windows searches the current directory before `PATH`. Go refuses to run a tool
-found there, but then ignores the installed copy as well, so a `7z.exe` or
-`grype.exe` in a delivery folder would disable the real tool. The CLI therefore
-sets `NoDefaultCurrentDirectoryInExePath` at startup
-(`cmd/extract-sbom/tool_search.go`), which limits the search to `PATH`. This
-applies to Grype as well.
+Before that, `toolsearch` adds the optional tools folder to the search and
+excludes the current directory on Windows; see section 3.13.
 
 CI covers this on a Windows runner with a regular 7-Zip installation (job
 `windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
