@@ -1,8 +1,10 @@
 package externaltools_test
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +34,12 @@ type noAdminReport struct {
 			ID string `json:"vulnerabilityId"`
 		} `json:"vulnerabilities"`
 	} `json:"entities"`
+	Projections struct {
+		ExtractionLog []struct {
+			Path   string `json:"path"`
+			Detail string `json:"detail"`
+		} `json:"extractionLog"`
+	} `json:"projections"`
 }
 
 // status returns the extraction status of a delivery path, or "" if the report
@@ -45,6 +53,19 @@ func (r noAdminReport) status(path string) string {
 	return ""
 }
 
+// detail returns the explanation of the extraction status of a delivery path.
+func (r noAdminReport) detail(path string) string {
+	for _, entry := range r.Projections.ExtractionLog {
+		if entry.Path == path {
+			return entry.Detail
+		}
+	}
+	return ""
+}
+
+// wireplayDir is the folder with the cabinets in the InstallShield sample.
+const wireplayDir = "dpcb1197-Wireplay/DOS/"
+
 // TestWindowsWithoutAdminRights validates INSTALL.md section 7.7 on a real
 // Windows: a user without administrator rights unpacks 7-Zip from its MSI
 // package, puts it into the tools folder together with Grype and unshield, and
@@ -52,8 +73,8 @@ func (r noAdminReport) status(path string) string {
 //
 // Part of the system: the built program together with the real external tools.
 // Expected outcome: an MSI file and InstallShield cabinets are extracted, Grype
-// reports Log4Shell, and a cabinet with path traversal is blocked before it
-// writes a file.
+// reports Log4Shell, a cabinet with path traversal is blocked before it writes a
+// file, and a crash of unshield is reported as an incomplete result.
 func TestWindowsWithoutAdminRights(t *testing.T) {
 	kit := os.Getenv(noAdminKitEnv)
 	if runtime.GOOS != "windows" || kit == "" {
@@ -75,7 +96,8 @@ func TestWindowsWithoutAdminRights(t *testing.T) {
 		input := createZIPInput(t, t.TempDir(), "delivery.zip", map[string]string{
 			"log4j-core-2.14.1.jar": readKitFile(t, filepath.Dir(jar), filepath.Base(jar)),
 			"setup.msi":             readKitFile(t, kit, "7zip.msi"),
-			"installshield.zip":     readKitFile(t, kit, "installshield.zip"),
+			"_sys1.cab":             readZIPEntry(t, filepath.Join(kit, "installshield.zip"), wireplayDir+"_sys1.cab"),
+			"_user1.cab":            readZIPEntry(t, filepath.Join(kit, "installshield.zip"), wireplayDir+"_user1.cab"),
 		})
 
 		report, output, exitCode := runWithoutInstalledTools(t, app, input, "--grype")
@@ -87,11 +109,11 @@ func TestWindowsWithoutAdminRights(t *testing.T) {
 		}
 		for _, path := range []string{
 			"delivery.zip/setup.msi",
-			"delivery.zip/installshield.zip/dpcb1197-Wireplay/DOS/_sys1.cab",
-			"delivery.zip/installshield.zip/dpcb1197-Wireplay/DOS/data1.cab",
+			"delivery.zip/_sys1.cab",
+			"delivery.zip/_user1.cab",
 		} {
 			if got := report.status(path); got != "extracted" {
-				t.Errorf("%s: status = %q, want %q", path, got, "extracted")
+				t.Errorf("%s: status = %q, want %q: %s", path, got, "extracted", report.detail(path))
 			}
 		}
 		const log4Shell = "GHSA-jfh8-c2jp-5v3q"
@@ -128,6 +150,27 @@ func TestWindowsWithoutAdminRights(t *testing.T) {
 		}
 		if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("cabinet wrote outside the output directory: %s (%v)", target, err)
+		}
+		if t.Failed() {
+			t.Logf("output:\n%s", output)
+		}
+	})
+
+	// The files of this cabinet are stored next to it. For some of them unshield
+	// 1.6.2 needs a buffer of 1 MiB on the stack, which is the size of the whole
+	// stack on Windows. Other platforms extract the cabinet.
+	t.Run("crash of unshield is reported", func(t *testing.T) {
+		const stackOverflow = "0xc00000fd"
+		const cabinet = "installshield.zip/" + wireplayDir + "data1.cab"
+		report, output, exitCode := runWithoutInstalledTools(t, app, filepath.Join(kit, "installshield.zip"))
+		if exitCode != 1 {
+			t.Errorf("exit code = %d, want 1", exitCode)
+		}
+		if got := report.status(cabinet); got != "failed" {
+			t.Errorf("status = %q, want %q", got, "failed")
+		}
+		if got := report.detail(cabinet); !strings.Contains(got, stackOverflow) {
+			t.Errorf("detail does not contain %s: %s", stackOverflow, got)
 		}
 		if t.Failed() {
 			t.Logf("output:\n%s", output)
@@ -206,6 +249,26 @@ func runWithoutInstalledTools(t *testing.T, app, input string, flags ...string) 
 func readKitFile(t *testing.T, dir, name string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+// readZIPEntry returns the content of one file in a ZIP archive.
+func readZIPEntry(t *testing.T, archive, name string) string {
+	t.Helper()
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	entry, err := zr.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Close()
+	content, err := io.ReadAll(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
