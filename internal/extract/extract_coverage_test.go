@@ -66,28 +66,6 @@ func TestExtract7zSandboxRunFailure(t *testing.T) {
 	}
 }
 
-func TestExtractUnshieldSandboxRunFailure(t *testing.T) {
-	lookPathMu.Lock()
-	defer lookPathMu.Unlock()
-
-	saved := lookPath
-	lookPath = func(string) (string, error) { return "/usr/bin/fake-unshield", nil }
-	defer func() { lookPath = saved }()
-
-	sb := &recordingSandbox{run: func(string, []string, string, string) error {
-		return errors.New("unshield execution failed")
-	}}
-
-	node := &ExtractionNode{}
-	err := extractUnshield(context.Background(), node, "/tmp/setup.cab", sb, t.TempDir(), config.DefaultLimits(), nil)
-	if err != nil {
-		t.Fatalf("unexpected propagated error: %v", err)
-	}
-	if node.Status != StatusFailed {
-		t.Errorf("status = %v, want StatusFailed", node.Status)
-	}
-}
-
 func TestExtractRecursiveTimeoutSetsStatus(t *testing.T) {
 	t.Parallel()
 	if _, ok := Resolve7zBinary(); !ok {

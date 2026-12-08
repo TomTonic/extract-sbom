@@ -91,7 +91,7 @@ inspection: one file in, one consolidated CycloneDX SBOM and one auditable repor
 - Identifies archive/container formats (ZIP, TAR variants, CAB, MSI, 7z, RAR, InstallShield CAB, ISO, CPIO, Squashfs/Snap, AppImage)
 - Extracts recursively with policy and resource limits
 - Detects encrypted ZIP entries and automatically re-routes those archives to 7-Zip
-- Tries configured passwords in order for password-protected formats handled by external extractors
+- Tries configured passwords in order for password-protected formats handled by 7-Zip
 - Uses Syft in library mode for component cataloging
 - Assembles one deterministic SBOM in CycloneDX 1.6 JSON (`--format cyclonedx-json`), CycloneDX XML (`--format cyclonedx-xml`), or SPDX 2.3 JSON (`--format spdx-json`)
 - Generates an auditable report in Markdown (`--report markdown`), standalone HTML (`--report html`), structured JSON (`--report json`), SARIF 2.1.0 (`--report sarif`), or Markdown + JSON + HTML together (`--report all`) — in English or German

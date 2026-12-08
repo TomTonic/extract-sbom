@@ -434,7 +434,9 @@ Effective password order is therefore:
 3. `--password-file` entries (top-to-bottom)
 
 During extraction, extract-sbom first tries without a password, then each
-configured password in this effective order.
+configured password in this effective order. Passwords apply to all formats
+extracted with 7-Zip. They have no effect on InstallShield CABs, because
+`unshield` has no password option.
 
 ### Policy and Interpretation
 

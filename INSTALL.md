@@ -240,7 +240,7 @@ however, require external tools at runtime:
 Encrypted archive note:
 
 - encrypted ZIPs are detected and re-routed to 7-Zip automatically
-- password-protected external formats (ZIP via 7-Zip re-route, 7z, RAR, MSI/CAB payload paths, InstallShield via unshield) use ordered password attempts
+- password-protected external formats (ZIP via 7-Zip re-route, 7z, RAR, MSI/CAB payload paths) use ordered password attempts; password-protected InstallShield CABs are not supported, because `unshield` has no password option
 - passwords can be supplied via `--password` (repeatable), `EXTRACT_SBOM_PASSWORDS` (comma-separated), or `--password-file` (one password per line)
 
 Syft is compiled into the binary. No separate Syft installation is needed.
@@ -392,6 +392,13 @@ sudo apk add p7zip unshield squashfs-tools bubblewrap
 winget install 7zip.7zip
 winget install Anchore.Grype   # only for --grype
 scoop install unshield         # only for InstallShield CABs
+```
+
+The 7-Zip package from WinGet requires administrator rights.
+[Scoop](https://scoop.sh/) installs everything in your user profile instead:
+
+```powershell
+scoop install 7zip grype unshield
 ```
 
 - **7-Zip**: the regular installer from [7-zip.org](https://www.7-zip.org/) works

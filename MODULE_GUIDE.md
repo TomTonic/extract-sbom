@@ -69,7 +69,7 @@ a unified 7-Zip path for the following reasons:
 
 3. **Password support for all formats.** Passwords configured via `--password`,
    `--password-file`, or `EXTRACT_SBOM_PASSWORDS` apply uniformly to every
-   archive format without special-casing ZIP.
+   archive format handled by 7-Zip without special-casing ZIP.
 
 4. **No in-process parser risk for any format.** 7-Zip runs as an isolated
    subprocess. A parser bug in 7-Zip cannot directly compromise the host
@@ -177,6 +177,18 @@ this logic cannot be implemented defensibly, the fallback is:
 
 When `unshield` is installed, extract-sbom extracts InstallShield CABs via the
 sandbox interface (same pattern as 7-Zip) and recurses into the extracted contents.
+Three properties of `unshield` (checked with 1.6.2) shape the integration:
+
+- It rejects path traversal only when built against glibc. On Windows, macOS and
+  Alpine, an entry named `../../file` is written outside the output directory,
+  where the post-extraction safeguard walk cannot see it. extract-sbom therefore
+  lists the cabinet first and blocks it if a name contains a parent segment or if
+  the listing fails.
+- It does not detect the compression layout of old InstallShield versions. If the
+  first attempt fails, extraction is repeated once with `-O`. A crash in that
+  attempt counts as a failure.
+- It has no password option, so configured passwords are not used here.
+
 When `unshield` is not installed, such files are recorded as non-extractable
 components in the SBOM and flagged in the audit report.
 
@@ -518,7 +530,8 @@ func Extract(ctx context.Context, inputPath string, cfg config.Config, sandbox s
 - `extract.go`: package-level extraction model overview
 - `types.go`: extraction statuses and node metadata structures
 - `extract_flow.go`: recursive traversal, status assignment order, policy handling
-- `extract_external.go`: sandboxed `7z`/`unshield` integration
+- `extract_external.go`: sandboxed `7z`/`unsquashfs` integration
+- `extract_unshield.go`: sandboxed `unshield` integration, including the check of entry names
 - `tool_lookup.go`: locating external tools, including 7-Zip on Windows
 - `msi.go`: direct MSI metadata parsing (`_StringPool`, `_StringData`, `Property`)
 
@@ -542,8 +555,8 @@ For each file encountered:
         │  ISO, CPIO              password attempts: none, then configured list)
         ├─ Squashfs / Snap     → unsquashfs via sandbox; 7z fallback if unsquashfs absent
         ├─ AppImage            → tool-missing (extraction not yet supported)
-        ├─ InstallShield CAB   → unshield via sandbox (post-extraction safeguard walk,
-        │                         password attempts: none, then configured list)
+        ├─ InstallShield CAB   → unshield via sandbox (entry names checked first,
+        │                         retry with -O, post-extraction safeguard walk)
         └─ Unknown container   → mark as non-extractable leaf
      → for each extracted child: recurse (depth + 1)
   5. If not a container format:

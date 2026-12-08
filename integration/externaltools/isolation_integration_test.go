@@ -300,7 +300,8 @@ printf ok > "$outdir/file.txt"
 }
 
 // TestUnshieldIntegrationCLIAndSuccess verifies that the unshield invocation
-// matches runtime CLI expectations (-d DIR x CABFILE) and extraction succeeds.
+// matches runtime CLI expectations (l CABFILE, then -d DIR x CABFILE) and
+// extraction succeeds.
 func TestUnshieldIntegrationCLIAndSuccess(t *testing.T) {
 	dir := t.TempDir()
 	binDir := filepath.Join(dir, "bin")
@@ -309,6 +310,7 @@ func TestUnshieldIntegrationCLIAndSuccess(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 91
 outdir="$2"
 [ "$3" = "x" ] || exit 92
@@ -347,6 +349,7 @@ func TestUnshieldIntegrationSymlinkBlocked(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 101
 outdir="$2"
 [ "$3" = "x" ] || exit 102
@@ -382,6 +385,7 @@ func TestUnshieldIntegrationMaxTotalSizeLimit(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 111
 outdir="$2"
 [ "$3" = "x" ] || exit 112

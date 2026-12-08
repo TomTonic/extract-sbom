@@ -3,10 +3,8 @@ package extract
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -90,40 +88,6 @@ func TestExtract7zUsesSandboxOutputAndSummarizesFiles(t *testing.T) {
 	}
 	if node.ExtractedDir == "" {
 		t.Fatal("expected extracted dir to be recorded")
-	}
-	CleanupNode(node)
-}
-
-func TestExtractUnshieldPassesDestinationDirectory(t *testing.T) {
-	lookPathMu.Lock()
-	defer lookPathMu.Unlock()
-
-	originalLookPath := lookPath
-	lookPath = func(string) (string, error) {
-		return "/usr/bin/fake-unshield", nil
-	}
-	t.Cleanup(func() {
-		lookPath = originalLookPath
-	})
-
-	sb := &recordingSandbox{name: "recording", run: func(_ string, args []string, _ string, outputDir string) error {
-		wantArgs := []string{"-d", outputDir, "x", "/tmp/setup.cab"}
-		if !reflect.DeepEqual(args, wantArgs) {
-			return fmt.Errorf("args = %v, want %v", args, wantArgs)
-		}
-		return os.WriteFile(filepath.Join(outputDir, "payload.bin"), []byte("payload"), 0o600)
-	}}
-
-	node := &ExtractionNode{Format: identify.FormatInfo{Format: identify.InstallShieldCAB}}
-	err := extractUnshield(context.Background(), node, "/tmp/setup.cab", sb, t.TempDir(), config.DefaultLimits(), nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if node.Status != StatusExtracted {
-		t.Fatalf("status = %v, want %v", node.Status, StatusExtracted)
-	}
-	if node.EntriesCount != 1 {
-		t.Fatalf("entries = %d, want 1", node.EntriesCount)
 	}
 	CleanupNode(node)
 }
