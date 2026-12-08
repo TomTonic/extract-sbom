@@ -197,6 +197,13 @@ Detection heuristic: a file named `data1.cab` accompanied by `data1.hdr` (or
 set. Additionally, the `identify` module checks for the InstallShield magic bytes
 (`ISc(` at offset 0) to distinguish InstallShield CABs from Microsoft CABs.
 
+Cabinet sets: whichever file of a set `unshield` is given, it extracts the whole
+set. extract-sbom therefore extracts only the first cabinet (`data1.cab`). The
+other files (`data2.cab`, `data1.hdr`, etc.) get no node and no SBOM component of
+their own; the report names them in the status of the first cabinet. The grouping
+follows the naming rule of `unshield`. If the first cabinet is missing, the
+remaining files are processed individually, so the gap shows up as a failure.
+
 ---
 
 ## 2. Module Overview

@@ -156,7 +156,9 @@ Statuses are final after Phase 1. Phase 2 does not change them.
 InstallShield format is not compatible with Microsoft CAB even though both use
 the `.cab` extension. extract-sbom identifies the pair by the `ISc(` magic bytes
 at offset 0 and the `data*.cab` + `data*.hdr` naming pattern, then uses
-`unshield` instead of `7z`.
+`unshield` instead of `7z`. If a set has several volumes (`data2.cab`, etc.), only
+`data1.cab` is extracted, because `unshield` then unpacks the whole set. Its status
+names the other files.
 
 ### 4.3 Phase 2: Who Scans What
 

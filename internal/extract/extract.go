@@ -11,4 +11,5 @@
 // - extract_unshield.go: sandboxed InstallShield extraction
 // - tool_lookup.go: locating external tools
 // - msi.go: direct MSI metadata parsing from OLE streams
+// - installshield_volumes.go: grouping the files of an InstallShield cabinet set
 package extract
