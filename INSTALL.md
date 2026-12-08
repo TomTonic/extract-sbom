@@ -235,6 +235,7 @@ however, require external tools at runtime:
 - `unshield`: required for InstallShield CAB extraction
 - `unsquashfs` (squashfs-tools): preferred extractor for Squashfs filesystem images and Snap packages (`.snap`, `.squashfs`); 7-Zip is used as a fallback when it is absent
 - `bwrap` (Bubblewrap, Linux only): required for sandboxed external extraction unless `--unsafe` is used
+- `grype`: required only for vulnerability enrichment with `--grype`; needs network access to download its vulnerability database
 
 Encrypted archive note:
 
@@ -387,13 +388,28 @@ sudo apk add p7zip unshield squashfs-tools bubblewrap
 
 ### 7.6 Windows
 
-Install [7-Zip](https://www.7-zip.org/) with its regular installer. The default
-location is detected automatically; if you install it elsewhere or use a
-portable copy, add its directory to `PATH`.
+```powershell
+winget install 7zip.7zip
+winget install Anchore.Grype   # only for --grype
+scoop install unshield         # only for InstallShield CABs
+```
 
-`unshield` and `unsquashfs` are only needed for InstallShield CABs and as the
-preferred Squashfs extractor. If you have Windows builds of them, put them on
-`PATH`.
+- **7-Zip**: the regular installer from [7-zip.org](https://www.7-zip.org/) works
+  as well. The default location is detected automatically; if you install it
+  elsewhere or use a portable copy, add its directory to `PATH`.
+- **Grype** and **unshield** must be on `PATH`. The package managers take care of
+  that; open a new terminal afterwards. If you download `grype.exe` manually, add
+  its directory to `PATH`. Copies in the current directory are deliberately
+  ignored, because that directory may contain untrusted files.
+- **unshield** has no official Windows download. The command above uses the build
+  from the [Scoop](https://scoop.sh/) package manager.
+- **unsquashfs** is not needed: 7-Zip extracts Squashfs images when it is absent.
+
+MSI files need no tool besides 7-Zip. To check from PowerShell:
+
+```powershell
+Get-Command grype, unshield
+```
 
 ## 8. Minimal Post-Install Smoke Test
 

@@ -1118,6 +1118,13 @@ its official Windows installer does not modify `PATH`, so on Windows `extract`
 also checks `7-Zip\7z.exe` in the program directories. `PATH` takes precedence,
 and reports show the tool name (`7z`), never the host-specific path.
 
+Windows searches the current directory before `PATH`. Go refuses to run a tool
+found there, but then ignores the installed copy as well, so a `7z.exe` or
+`grype.exe` in a delivery folder would disable the real tool. The CLI therefore
+sets `NoDefaultCurrentDirectoryInExePath` at startup
+(`cmd/extract-sbom/tool_search.go`), which limits the search to `PATH`. This
+applies to Grype as well.
+
 CI covers this on a Windows runner with a regular 7-Zip installation (job
 `windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
 shell script are skipped there.

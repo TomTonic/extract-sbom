@@ -35,6 +35,10 @@ import (
 
 // main executes the CLI command and maps setup/validation failures to exit 2.
 func main() {
+	if err := skipCurrentDirInToolSearch(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(2)
+	}
 	if err := rootCmd().Execute(); err != nil {
 		os.Exit(2)
 	}
