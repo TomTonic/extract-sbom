@@ -133,7 +133,7 @@ func extractRecursive(ctx context.Context, node *ExtractionNode, filePath string
 		}
 		err = extract7zWithPasswords(extractCtx, node, filePath, sb, cfg.WorkDir, cfg.Limits, cfg.Passwords)
 	case identify.InstallShieldCAB:
-		err = extractUnshield(extractCtx, node, filePath, sb, cfg.WorkDir, cfg.Limits, cfg.Passwords)
+		err = extractUnshield(extractCtx, node, filePath, sb, cfg.WorkDir, cfg.Limits)
 	case identify.ISO, identify.CPIO:
 		err = extract7zWithPasswords(extractCtx, node, filePath, sb, cfg.WorkDir, cfg.Limits, cfg.Passwords)
 	case identify.Squashfs:

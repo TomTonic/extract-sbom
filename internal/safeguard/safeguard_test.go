@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/TomTonic/extract-sbom/internal/config"
@@ -330,6 +331,22 @@ func TestValidatePostExtractionDetectsSymlinks(t *testing.T) {
 	err := ValidatePostExtraction(dir, config.DefaultLimits())
 	if err == nil {
 		t.Fatal("expected error for symlink in post-extraction walk")
+	}
+}
+
+// TestValidatePathRejectsWindowsDrivePaths verifies that on Windows an entry
+// cannot address another location through a drive letter or a leading backslash.
+// On other systems these are ordinary file names.
+func TestValidatePathRejectsWindowsDrivePaths(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "windows" {
+		t.Skip("drive letters only exist on Windows")
+	}
+
+	for _, name := range []string{`C:\evil.txt`, `C:evil.txt`, `\evil.txt`, `\\host\share\evil.txt`} {
+		if err := ValidatePath(name, t.TempDir()); err == nil {
+			t.Errorf("ValidatePath(%q) = nil, want error", name)
+		}
 	}
 }
 

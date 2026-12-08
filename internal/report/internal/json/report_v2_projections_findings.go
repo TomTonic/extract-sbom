@@ -73,8 +73,11 @@ func buildSuppressionGroupsProjection(records []assembly.SuppressionRecord, supp
 // random suffixes (e.g. /tmp/extract-sbom-7z-383614817/…) that leak internal
 // state and break report reproducibility. When the name is an absolute path,
 // only the final path element is retained; logical names are returned unchanged.
+//
+// Syft reports paths with a leading slash on every platform, but Windows does
+// not consider those absolute, so they are checked separately.
 func cleanSuppressionComponentName(name string) string {
-	if filepath.IsAbs(name) {
+	if strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
 		return filepath.Base(name)
 	}
 	return name

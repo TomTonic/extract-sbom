@@ -69,7 +69,7 @@ a unified 7-Zip path for the following reasons:
 
 3. **Password support for all formats.** Passwords configured via `--password`,
    `--password-file`, or `EXTRACT_SBOM_PASSWORDS` apply uniformly to every
-   archive format without special-casing ZIP.
+   archive format handled by 7-Zip without special-casing ZIP.
 
 4. **No in-process parser risk for any format.** 7-Zip runs as an isolated
    subprocess. A parser bug in 7-Zip cannot directly compromise the host
@@ -177,6 +177,18 @@ this logic cannot be implemented defensibly, the fallback is:
 
 When `unshield` is installed, extract-sbom extracts InstallShield CABs via the
 sandbox interface (same pattern as 7-Zip) and recurses into the extracted contents.
+Three properties of `unshield` (checked with 1.6.2) shape the integration:
+
+- It rejects path traversal only when built against glibc. On Windows, macOS and
+  Alpine, an entry named `../../file` is written outside the output directory,
+  where the post-extraction safeguard walk cannot see it. extract-sbom therefore
+  lists the cabinet first and blocks it if a name contains a parent segment or if
+  the listing fails.
+- It does not detect the compression layout of old InstallShield versions. If the
+  first attempt fails, extraction is repeated once with `-O`. A crash in that
+  attempt counts as a failure.
+- It has no password option, so configured passwords are not used here.
+
 When `unshield` is not installed, such files are recorded as non-extractable
 components in the SBOM and flagged in the audit report.
 
@@ -205,6 +217,7 @@ internal/
   report/               Audit report generation
   policy/               Policy enforcement (strict / partial)
   orchestrator/         End-to-end pipeline coordination
+  toolsearch/           Search rules for external tools
 ```
 
 ---
@@ -405,6 +418,10 @@ type Sandbox interface {
     // inputPath is bind-mounted read-only; outputDir is bind-mounted read-write.
     Run(ctx context.Context, cmd string, args []string, inputPath string, outputDir string) error
 
+    // Inspect executes a command that only reads the input (e.g. an archive
+    // listing) and streams its standard output. No writable host directory.
+    Inspect(ctx context.Context, cmd string, args []string, inputPath string, stdout io.Writer) error
+
     // Available reports whether this sandbox mechanism is functional.
     Available() bool
 
@@ -454,7 +471,12 @@ bwrap \
 - If unavailable and `cfg.Unsafe == false`, `Resolve()` returns
   `DeniedSandbox` plus a non-nil error so the condition is explicit and
   deterministic in reports.
-- The same sandbox interface is used for both `7z` and `unshield` invocations.
+- The same sandbox interface is used for `7z`, `unshield` and `unsquashfs`.
+- Every tool invocation that opens untrusted input goes through this interface,
+  including the `7z l -slt` listing that supplies archive details for the report
+  (`Inspect`, which omits the `--bind <output-dir> /output` mount). Only the
+  version queries (`7z i`, `unshield --version`, `unsquashfs -version`) run
+  directly; they receive no input file.
 - Every invocation is logged with the sandbox name for the audit trail.
 
 ---
@@ -509,7 +531,9 @@ func Extract(ctx context.Context, inputPath string, cfg config.Config, sandbox s
 - `extract.go`: package-level extraction model overview
 - `types.go`: extraction statuses and node metadata structures
 - `extract_flow.go`: recursive traversal, status assignment order, policy handling
-- `extract_external.go`: sandboxed `7z`/`unshield` integration and tool lookup
+- `extract_external.go`: sandboxed `7z`/`unsquashfs` integration
+- `extract_unshield.go`: sandboxed `unshield` integration, including the check of entry names
+- `tool_lookup.go`: locating external tools, including 7-Zip on Windows
 - `msi.go`: direct MSI metadata parsing (`_StringPool`, `_StringData`, `Property`)
 
 **Syft-first dispatch logic:**
@@ -532,8 +556,8 @@ For each file encountered:
         │  ISO, CPIO              password attempts: none, then configured list)
         ├─ Squashfs / Snap     → unsquashfs via sandbox; 7z fallback if unsquashfs absent
         ├─ AppImage            → tool-missing (extraction not yet supported)
-        ├─ InstallShield CAB   → unshield via sandbox (post-extraction safeguard walk,
-        │                         password attempts: none, then configured list)
+        ├─ InstallShield CAB   → unshield via sandbox (entry names checked first,
+        │                         retry with -O, post-extraction safeguard walk)
         └─ Unknown container   → mark as non-extractable leaf
      → for each extracted child: recurse (depth + 1)
   5. If not a container format:
@@ -996,6 +1020,40 @@ func Run(ctx context.Context, sbomPath string, enabled bool) (*Result, error)
 
 ---
 
+### 3.13 `internal/toolsearch`
+
+**Purpose:** Defines where external tools are searched. It adjusts the process
+environment once at startup; `extract`, `sandbox` and `vulnscan` keep using the
+standard lookup of `os/exec`.
+
+**Interface:**
+
+```go
+const DirName = "extract-sbom-tools"
+
+func Setup() error // called once by main
+func Dir() string  // tools folder in use, or ""
+```
+
+**Design decisions:**
+
+- **Tools folder.** If a folder named `extract-sbom-tools` exists next to the
+  executable, it is searched before `PATH`. Users without administrator rights
+  can provide the tools as plain files this way.
+- **A folder of its own.** Tools directly next to the executable are not used.
+  That may be a download folder, in which a delivery with its own `7z.exe` gets
+  unpacked; extract-sbom would then run a program from the untrusted input.
+- **No silent fallback.** If the folder exists but cannot be used, the program
+  ends with exit code 2.
+- **7-Zip names.** Any 7-Zip in the folder wins, even if `PATH` offers a name with
+  higher priority. `extract` therefore asks for `Dir()` explicitly.
+- **Current directory on Windows.** Windows searches it before `PATH`. Go refuses
+  to run a tool found there, but then ignores the installed copy as well, so a
+  `7z.exe` or `grype.exe` in a delivery folder would disable the real tool.
+  `Setup` sets `NoDefaultCurrentDirectoryInExePath` to prevent this.
+
+---
+
 ## 4. Data Flow Diagram
 
 ```text
@@ -1100,6 +1158,20 @@ All three external binaries are optional at runtime. If a required tool is
 missing (and, for Squashfs, the 7-Zip fallback also cannot handle the image),
 the corresponding node is recorded as non-extractable/tool-missing in the SBOM.
 Each is always invoked through the sandbox interface when available.
+
+Tools are looked up with Go's `exec.LookPath`, the same lookup the sandbox uses
+to run them, so detection and execution follow the same platform rules
+(execute permission on Unix, `PATHEXT` on Windows). 7-Zip has one addition:
+its official Windows installer does not modify `PATH`, so on Windows `extract`
+also checks `7-Zip\7z.exe` in the program directories. `PATH` takes precedence,
+and reports show the tool name (`7z`), never the host-specific path.
+
+Before that, `toolsearch` adds the optional tools folder to the search and
+excludes the current directory on Windows; see section 3.13.
+
+CI covers this on a Windows runner with a regular 7-Zip installation (job
+`windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
+shell script are skipped there.
 
 ### 5.5 Syft-First Principle
 

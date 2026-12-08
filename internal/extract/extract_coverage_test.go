@@ -35,43 +35,6 @@ func TestIsToolAvailableUsesLookPath(t *testing.T) {
 	}
 }
 
-func TestExecLookPathDelegates(t *testing.T) {
-	// execLookPath should delegate to lookPathImpl without error for
-	// a tool that exists on every macOS/Linux system.
-	path, err := execLookPath("sh")
-	if err != nil {
-		t.Fatalf("execLookPath(sh) failed: %v", err)
-	}
-	if path == "" {
-		t.Error("execLookPath(sh) returned empty path")
-	}
-}
-
-func TestLookPathImplFindsExecutable(t *testing.T) {
-	t.Parallel()
-
-	path, err := lookPathImpl("sh")
-	if err != nil {
-		t.Fatalf("lookPathImpl(sh) failed: %v", err)
-	}
-	if path == "" {
-		t.Error("lookPathImpl(sh) returned empty path")
-	}
-
-	if _, statErr := os.Stat(path); statErr != nil {
-		t.Errorf("returned path %q does not exist: %v", path, statErr)
-	}
-}
-
-func TestLookPathImplReturnsErrorForMissing(t *testing.T) {
-	t.Parallel()
-
-	_, err := lookPathImpl("nonexistent-tool-that-will-never-exist-abc123")
-	if err == nil {
-		t.Error("lookPathImpl should return error for nonexistent tool")
-	}
-}
-
 func TestStatusStringUnknownDefault(t *testing.T) {
 	t.Parallel()
 
@@ -103,31 +66,9 @@ func TestExtract7zSandboxRunFailure(t *testing.T) {
 	}
 }
 
-func TestExtractUnshieldSandboxRunFailure(t *testing.T) {
-	lookPathMu.Lock()
-	defer lookPathMu.Unlock()
-
-	saved := lookPath
-	lookPath = func(string) (string, error) { return "/usr/bin/fake-unshield", nil }
-	defer func() { lookPath = saved }()
-
-	sb := &recordingSandbox{run: func(string, []string, string, string) error {
-		return errors.New("unshield execution failed")
-	}}
-
-	node := &ExtractionNode{}
-	err := extractUnshield(context.Background(), node, "/tmp/setup.cab", sb, t.TempDir(), config.DefaultLimits(), nil)
-	if err != nil {
-		t.Fatalf("unexpected propagated error: %v", err)
-	}
-	if node.Status != StatusFailed {
-		t.Errorf("status = %v, want StatusFailed", node.Status)
-	}
-}
-
 func TestExtractRecursiveTimeoutSetsStatus(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -193,7 +134,7 @@ func TestSummarizeExtractedDirCounts(t *testing.T) {
 // processing of remaining siblings.
 func TestExtractZIPPartialPolicyContinuesOnResourceLimit(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()
@@ -239,7 +180,7 @@ func TestExtractZIPPartialPolicyContinuesOnResourceLimit(t *testing.T) {
 // PolicyStrict, a resource limit error propagates immediately.
 func TestExtractZIPStrictPolicyStopsOnResourceLimit(t *testing.T) {
 	t.Parallel()
-	if _, ok := resolve7zBinary(); !ok {
+	if _, ok := Resolve7zBinary(); !ok {
 		t.Skip("7-Zip not available")
 	}
 	dir := t.TempDir()

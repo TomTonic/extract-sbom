@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 
 func writeExecutable(t *testing.T, dir, name, scriptBody string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tools are shell scripts, which Windows cannot execute")
+	}
 	path := filepath.Join(dir, name)
 	content := "#!/bin/sh\nset -eu\n" + scriptBody + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -239,6 +243,10 @@ func Test7zzIntegrationToolMissingRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", pathOnlyDir)
+	// On Windows 7-Zip is also found in the program directories.
+	for _, key := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
+		t.Setenv(key, "")
+	}
 
 	input := createCABInput(t, dir)
 	cfg := baseConfig(input, dir)
@@ -292,7 +300,8 @@ printf ok > "$outdir/file.txt"
 }
 
 // TestUnshieldIntegrationCLIAndSuccess verifies that the unshield invocation
-// matches runtime CLI expectations (-d DIR x CABFILE) and extraction succeeds.
+// matches runtime CLI expectations (l CABFILE, then -d DIR x CABFILE) and
+// extraction succeeds.
 func TestUnshieldIntegrationCLIAndSuccess(t *testing.T) {
 	dir := t.TempDir()
 	binDir := filepath.Join(dir, "bin")
@@ -301,6 +310,7 @@ func TestUnshieldIntegrationCLIAndSuccess(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 91
 outdir="$2"
 [ "$3" = "x" ] || exit 92
@@ -339,6 +349,7 @@ func TestUnshieldIntegrationSymlinkBlocked(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 101
 outdir="$2"
 [ "$3" = "x" ] || exit 102
@@ -374,6 +385,7 @@ func TestUnshieldIntegrationMaxTotalSizeLimit(t *testing.T) {
 	}
 
 	writeExecutable(t, binDir, "unshield", `
+[ "$1" = "l" ] && exit 0
 [ "$1" = "-d" ] || exit 111
 outdir="$2"
 [ "$3" = "x" ] || exit 112

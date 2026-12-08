@@ -114,7 +114,8 @@ Encrypted archive behavior requirements:
 - Password-protected archives must support ordered password attempts
   (no-password first, then configured candidates).
 - Passwords apply uniformly to all archive formats via the unified
-  7-Zip extraction path.
+  7-Zip extraction path. InstallShield CABs are excluded, because `unshield`
+  has no password option.
 
 Formats already handled by Syft (e.g., directory trees or recognized ecosystems)
 are passed directly to Syft without forced unpacking.

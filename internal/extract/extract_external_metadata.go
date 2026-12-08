@@ -3,30 +3,48 @@ package extract
 import (
 	"bufio"
 	"context"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/TomTonic/extract-sbom/internal/sandbox"
 )
 
-// collect7zListMetadata performs a best-effort `7zz l -slt` and extracts
+// collect7zListMetadata performs a best-effort `7z l -slt` and extracts
 // compact archive metadata for report rendering.
-func collect7zListMetadata(ctx context.Context, binary string, filePath string) *ArchiveMetadata {
-	cmd := exec.CommandContext(ctx, binary, "l", "-slt", filePath) //nolint:gosec // G204: binary is resolved from fixed 7-Zip candidate names.
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil
-	}
-	if err := cmd.Start(); err != nil {
-		return nil
-	}
+//
+// The listing parses untrusted input, so it runs through the sandbox like the
+// extraction itself. The tool's exit status is ignored on purpose: 7-Zip lists
+// what it can read of a damaged archive before it fails. Returns nil if there
+// is no usable metadata, including when the sandbox denies execution.
+func collect7zListMetadata(ctx context.Context, sb sandbox.Sandbox, binary string, filePath string) *ArchiveMetadata {
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = sb.Inspect(ctx, binary, []string{"l", "-slt", filePath}, filePath, pw)
+		_ = pw.Close()
+	}()
 
+	meta := parse7zListing(pr)
+	// Closing the read end stops the tool if parsing ended early. Waiting for
+	// it guarantees that no process still uses the input when we return.
+	_ = pr.Close()
+	<-done
+	return meta
+}
+
+// parse7zListing reads the technical listing of `7z l -slt` as a stream, so
+// memory use does not grow with the number of archive entries. Returns nil if
+// the listing is unreadable or contains no relevant metadata.
+func parse7zListing(listing io.Reader) *ArchiveMetadata {
 	meta := &ArchiveMetadata{}
 	methods := map[string]struct{}{}
 	inHeader := true
 
-	scanner := bufio.NewScanner(stdout)
+	scanner := bufio.NewScanner(listing)
 	buf := make([]byte, 0, 64*1024)
 	scanner.Buffer(buf, 1024*1024)
 	for scanner.Scan() {
@@ -73,7 +91,6 @@ func collect7zListMetadata(ctx context.Context, binary string, filePath string) 
 		}
 	}
 
-	_ = cmd.Wait()
 	if scanErr := scanner.Err(); scanErr != nil {
 		return nil
 	}

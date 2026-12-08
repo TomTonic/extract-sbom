@@ -189,8 +189,8 @@ func TestLoadConfigRespectsPrecedence(t *testing.T) {
 	}
 
 	configPath := filepath.Join(dir, "extract-sbom.yaml")
-	configContent := "output-dir: \"" + configOutputDir + "\"\n" +
-		"work-dir: \"" + configWorkDir + "\"\n" +
+	configContent := "output-dir: '" + configOutputDir + "'\n" + // single quotes: no escapes in Windows paths
+		"work-dir: '" + configWorkDir + "'\n" +
 		"policy: partial\n" +
 		"mode: physical\n" +
 		"report: json\n" +
