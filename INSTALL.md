@@ -412,7 +412,10 @@ scoop install 7zip grype unshield
   managers take care of `PATH`; open a new terminal afterwards. Copies in the current directory are deliberately
   ignored, because that directory may contain untrusted files.
 - **unshield** has no official Windows download. The command above uses the build
-  from the [Scoop](https://scoop.sh/) package manager.
+  from the [Scoop](https://scoop.sh/) package manager. On Windows, version 1.6.2
+  can crash on old InstallShield cabinets whose files are stored next to the
+  `.cab` file. The report then lists the cabinet as failed; inspect such a delivery
+  on Linux or macOS.
 - **unsquashfs** is not needed: 7-Zip extracts Squashfs images when it is absent.
 
 MSI files need no tool besides 7-Zip. To check from PowerShell:

@@ -177,7 +177,7 @@ this logic cannot be implemented defensibly, the fallback is:
 
 When `unshield` is installed, extract-sbom extracts InstallShield CABs via the
 sandbox interface (same pattern as 7-Zip) and recurses into the extracted contents.
-Three properties of `unshield` (checked with 1.6.2) shape the integration:
+Four properties of `unshield` (checked with 1.6.2) shape the integration:
 
 - It rejects path traversal only when built against glibc. On Windows, macOS and
   Alpine, an entry named `../../file` is written outside the output directory,
@@ -188,6 +188,8 @@ Three properties of `unshield` (checked with 1.6.2) shape the integration:
   first attempt fails, extraction is repeated once with `-O`. A crash in that
   attempt counts as a failure.
 - It has no password option, so configured passwords are not used here.
+- On Windows it can crash with a stack overflow (`0xc00000fd`) when the files of an
+  old cabinet are stored next to it. The cabinet is recorded as failed.
 
 When `unshield` is not installed, such files are recorded as non-extractable
 components in the SBOM and flagged in the audit report.
@@ -1179,6 +1181,12 @@ excludes the current directory on Windows; see section 3.13.
 CI covers this on a Windows runner with a regular 7-Zip installation (job
 `windows` in `.github/workflows/tests.yml`). Tests that replace a tool with a
 shell script are skipped there.
+
+A second job, `windows-no-admin`, follows the instructions for the tools folder
+as a Windows user without administrator rights. It uses the real 7-Zip, Grype and
+unshield to inspect an MSI file, InstallShield cabinets, a vulnerable library, a
+cabinet with path traversal and a cabinet that crashes unshield. The downloads are pinned by version and checksum;
+Grype also loads its current vulnerability database.
 
 ### 5.5 Syft-First Principle
 

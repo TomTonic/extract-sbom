@@ -78,6 +78,83 @@ jobs:
       - name: Test
         run: go test ./cmd/... ./internal/... ./integration/externaltools -count=1 -timeout 300s
 
+  windows-no-admin:
+    # Follows INSTALL.md section 7.7 as a Windows user without administrator
+    # rights, with the real 7-Zip, Grype and unshield.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      KIT: C:\extract-sbom-kit
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build program and test
+        run: |
+          New-Item -ItemType Directory $env:KIT | Out-Null
+          go build -o "$env:KIT\extract-sbom.exe" ./cmd/extract-sbom
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -o "$env:KIT\externaltools.test.exe" ./integration/externaltools
+
+      - name: Download tools and samples
+        # unshield has no official Windows build; this is the one from Scoop.
+        # The samples come from the test suite of unshield.
+        run: |
+          $scoop = "https://raw.githubusercontent.com/ScoopInstaller/Binary/bb9d1da20436e71c36b0de5c8d1fe248827b571b"
+          $samples = "https://raw.githubusercontent.com/twogood/unshield/3914dffb32ad05ebcb3e7f64a033e69b59127f47/test"
+          $files = @(
+            @("7zip.msi", "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi", "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f"),
+            @("grype.zip", "https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_windows_amd64.zip", "24e19d6378782d2da343b80c632e342bcdd3bd1bf44e415a0ff81cf85ce1043a"),
+            @("unshield.7z", "$scoop/unshield/unshield-1.6.2-x64.7z", "662fefefc6988a3744ddc6b5b8d2e96ac21876d532f7d23a597c4ca797764a6b"),
+            @("installshield.zip", "$samples/v0/wireplay/test_data.zip", "3aef013b0314a5309a190cbf6828687c50c898638d811a36abce7b8be574918e"),
+            @("traversal.cab", "$samples/v5/CVE-2015-1386/data1.cab", "be72deb61b4e776ef96a004d4bce313af5bc14678f98f002c771cc42981e4f88"),
+            @("traversal.hdr", "$samples/v5/CVE-2015-1386/data1.hdr", "6ed3cc2918dfb2611a112db5c88b40765c8ecdc661df40bc3c5fec0f176810c8")
+          )
+          foreach ($file in $files) {
+            $name, $url, $hash = $file
+            Invoke-WebRequest $url -OutFile "$env:KIT\$name" -MaximumRetryCount 3 -RetryIntervalSec 5
+            if ((Get-FileHash "$env:KIT\$name" -Algorithm SHA256).Hash -ne $hash) {
+              throw "Unexpected checksum: $name"
+            }
+          }
+
+      - name: Test as a user without administrator rights
+        shell: powershell
+        run: |
+          $user = "sbom-user"
+          $password = ConvertTo-SecureString "Aa1!$([guid]::NewGuid().ToString('N').Substring(0, 20))" -AsPlainText -Force
+          New-LocalUser $user -Password $password | Out-Null
+          Add-LocalGroupMember -SID "S-1-5-32-545" -Member $user
+
+          # The new process may inherit variables of the runner's account, whose
+          # folders this user cannot access.
+          $start = "$env:KIT\start.cmd"
+          @"
+          @echo off
+          set "USERPROFILE=C:\Users\$user"
+          set "APPDATA=C:\Users\$user\AppData\Roaming"
+          set "LOCALAPPDATA=C:\Users\$user\AppData\Local"
+          set "TEMP=C:\Users\$user\AppData\Local\Temp"
+          set "TMP=C:\Users\$user\AppData\Local\Temp"
+          set "EXTRACT_SBOM_NO_ADMIN_KIT=$env:KIT"
+          "$env:KIT\externaltools.test.exe" -test.run "^TestWindowsWithoutAdminRights$" -test.v -test.timeout 10m
+          "@ | Set-Content $start -Encoding Ascii
+
+          $log = "$env:RUNNER_TEMP\no-admin.log"
+          $errors = "$env:RUNNER_TEMP\no-admin-errors.log"
+          $credential = New-Object System.Management.Automation.PSCredential($user, $password)
+          Start-Process "$env:SystemRoot\System32\cmd.exe" "/d /c $start" -Credential $credential -LoadUserProfile `
+            -WorkingDirectory $env:KIT -Wait -RedirectStandardOutput $log -RedirectStandardError $errors
+          Get-Content $log, $errors
+          # A skipped test must not count as success either.
+          if (-not (Select-String -Path $log -Pattern "^--- PASS: TestWindowsWithoutAdminRights " -Quiet)) {
+            throw "The test did not pass"
+          }
+
   release-checks:
     runs-on: ubuntu-latest
     needs: [build]
