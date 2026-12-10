@@ -5,7 +5,7 @@ a finished release binary, see [INSTALL.md](INSTALL.md).
 
 ## Prerequisites
 
-- Go `1.26.2` or newer — see [go.mod](go.mod)
+- Go `1.27.5` or newer — see [go.mod](go.mod)
 - `git`
 
 ## Build
@@ -17,13 +17,20 @@ go build -o extract-sbom ./cmd/extract-sbom
 The resulting binary is statically linked (CGO disabled) and has no external
 Go runtime dependencies.
 
-## Install via go install
+## Install into GOPATH
+
+From a clone of the repository:
 
 ```bash
-go install github.com/TomTonic/extract-sbom/cmd/extract-sbom@latest
+go install ./cmd/extract-sbom
 ```
 
-The binary is installed into `$(go env GOPATH)/bin/extract-sbom`.
+The binary is installed into `$(go env GOPATH)/bin/extract-sbom`, unless
+`GOBIN` points somewhere else.
+
+Installing without a clone (`go install ...@latest`) does not work, because
+[go.mod](go.mod) contains a `replace` directive and `go install` rejects such
+modules. Without a clone, use a release binary (see [INSTALL.md](INSTALL.md)).
 
 ## GoReleaser (cross-platform release build)
 
